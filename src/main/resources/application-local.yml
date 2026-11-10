@@ -15,7 +15,11 @@ identity:
   service-clients:
     - client-id: order-service
       secret: ${ORDER_SERVICE_CLIENT_SECRET:order-service-local-secret-0123456789}
-      permissions: [customer:read, inventory:reserve]
+      permissions: [customer:read, inventory:reserve, payment:create, payment:cancel]
+    # payment-service báo order-service "đơn đã nhận tiền". Secret khớp application-local.yml của payment-service.
+    - client-id: payment-service
+      secret: ${PAYMENT_SERVICE_CLIENT_SECRET:payment-service-local-secret-0123456789}
+      permissions: [order:payment-callback]
   bootstrap-admin:
     username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:FlowerShop2026}   # lần đăng nhập đầu sẽ bị buộc đổi

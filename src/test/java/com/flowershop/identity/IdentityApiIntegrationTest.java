@@ -83,6 +83,18 @@ class IdentityApiIntegrationTest {
     @Autowired
     ServiceClientRepository serviceClients;
 
+    @Autowired
+    com.flowershop.identity.repository.PermissionRepository permissionRepository;
+
+    @Autowired
+    org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
+    @Autowired
+    com.flowershop.identity.config.IdentityProperties props;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionOperations transactionTemplate;
+
     @MockitoBean
     CustomerClient customerClient;
 
@@ -113,7 +125,8 @@ class IdentityApiIntegrationTest {
         assertThat(jwt.getClaimAsString("user_type")).isEqualTo("STAFF");
         assertThat(jwt.getClaimAsStringList("roles")).containsExactly("ADMIN");
         assertThat(jwt.getClaimAsStringList("perms")).contains("user:write", "flower:write", "inventory:write")
-                .contains("order:read", "order:manage")
+                .contains("order:read", "order:manage", "payment:read", "payment:manage")
+                .doesNotContain("payment:create", "order:payment-callback")
                 .doesNotContain("inventory:reserve");   // chỉ service client mới giữ hàng được
         assertThat(UUID.fromString(jwt.getSubject())).isNotNull();
     }
@@ -394,6 +407,31 @@ class IdentityApiIntegrationTest {
         assertThat(serviceEvents(AuthEventType.SERVICE_TOKEN_DENIED, "client=order-service BAD_SECRET")).isPositive();
         assertThat(serviceEvents(AuthEventType.SERVICE_TOKEN_DENIED, "client=khong-ton-tai UNKNOWN_CLIENT")).isPositive();
         assertThat(serviceEvents(AuthEventType.SERVICE_TOKEN_DENIED, "client=retired-service STATUS_DISABLED")).isPositive();
+    }
+
+    @Test
+    void bootstrap_syncsPermissionsOfExistingClient_butKeepsSecret() throws Exception {
+        String original = "sync-check-secret-0123456789-abcdef";
+        runBootstrap("sync-check", original, java.util.List.of("customer:read"));
+        // Restart với cấu hình mới: thêm quyền, secret trong cấu hình đổi nhưng KHÔNG được ghi đè
+        runBootstrap("sync-check", "secret-moi-khong-duoc-ghi-de-0123456789", java.util.List.of("customer:read", "payment:create"));
+
+        String body = serviceToken("sync-check", original)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String jwks = mockMvc.perform(get("/.well-known/jwks.json")).andReturn().getResponse().getContentAsString();
+        Jwt jwt = NimbusJwtDecoder.withPublicKey(JWKSet.parse(jwks).getKeys().getFirst().toRSAKey().toRSAPublicKey())
+                .build().decode(JsonPath.read(body, "$.data.accessToken"));
+        assertThat(jwt.getClaimAsStringList("perms")).containsExactly("customer:read", "payment:create");
+    }
+
+    private void runBootstrap(String clientId, String secret, java.util.List<String> perms) {
+        var bootstrap = new com.flowershop.identity.config.ServiceClientBootstrap(
+                new com.flowershop.identity.config.IdentityProperties(props.jwt(), props.refreshToken(), props.login(),
+                        props.password(), props.bootstrapAdmin(), props.customerService(),
+                        java.util.List.of(new com.flowershop.identity.config.IdentityProperties.ServiceClientSeed(
+                                clientId, secret, perms))),
+                serviceClients, permissionRepository, passwordEncoder);
+        transactionTemplate.executeWithoutResult(s -> bootstrap.run(null));
     }
 
     @Test

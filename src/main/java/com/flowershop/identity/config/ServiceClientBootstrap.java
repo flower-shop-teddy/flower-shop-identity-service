@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 /**
  * Tạo service client từ cấu hình identity.service-clients lúc khởi động, giống {@link AdminBootstrap}:
  * <ul>
- *   <li>chưa có thì tạo, ĐÃ CÓ thì bỏ qua (restart không ghi đè secret/permission đang dùng);</li>
+ *   <li>chưa có thì tạo; ĐÃ CÓ thì chỉ đồng bộ permission theo cấu hình, KHÔNG ghi đè secret;</li>
  *   <li>cấu hình sai (secret ngắn, permission không tồn tại...) thì KHÔNG khởi động (fail fast).</li>
  * </ul>
  * Secret lấy từ biến môi trường, vd {@code identity.service-clients[0].secret=${ORDER_SERVICE_CLIENT_SECRET}}.
@@ -47,8 +47,13 @@ public class ServiceClientBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         for (IdentityProperties.ServiceClientSeed seed : props.serviceClients()) {
             validate(seed);
-            if (clients.existsByClientId(seed.clientId())) {
-                log.debug("Service client '{}' exists, bootstrap skipped", seed.clientId());
+            var existing = clients.findByClientId(seed.clientId());
+            if (existing.isPresent()) {
+                // Permission theo cấu hình (thêm quyền mới khi có tính năng mới). Secret KHÔNG ghi đè:
+                // xoay secret là thao tác riêng, restart không được âm thầm đổi secret đang dùng.
+                if (existing.get().replacePermissions(resolvePermissions(seed))) {
+                    log.warn("Service client '{}' permissions updated to {}", seed.clientId(), seed.permissions());
+                }
                 continue;
             }
             clients.save(ServiceClient.create(seed.clientId(), passwordEncoder.encode(seed.secret()),

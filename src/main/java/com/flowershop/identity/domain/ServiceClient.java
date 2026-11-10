@@ -90,6 +90,16 @@ public class ServiceClient {
         return status == Status.ACTIVE;
     }
 
+    /** @return true nếu danh sách quyền thay đổi */
+    public boolean replacePermissions(Collection<Permission> wanted) {
+        if (permissionCodes().equals(wanted.stream().map(Permission::getCode).sorted().toList())) {
+            return false;
+        }
+        permissions.clear();
+        permissions.addAll(wanted);
+        return true;
+    }
+
     public void disable() {
         status = Status.DISABLED;
     }
